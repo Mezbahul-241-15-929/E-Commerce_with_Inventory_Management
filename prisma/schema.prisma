@@ -1,0 +1,507 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth & Users ───────────────────────────────────────────────────────────
+
+model User {
+  id            String            @id
+  name          String
+  email         String            @unique
+  emailVerified Boolean           @default(false)
+  image         String?
+  role          String?           @default("User")
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  fullName      String            @default("")
+  password      String?
+  phone         String?
+  accounts      Account[]
+  sessions      Session[]
+  cartItems     CartItem[]
+  wishlistItems WishlistItem[]
+  addresses     ShippingAddress[]
+  orders        Order[]
+  reviews       ProductReview[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime
+  updatedAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime
+  updatedAt             DateTime
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime?
+  updatedAt  DateTime?
+
+  @@map("verification")
+}
+
+// ─── Shared Catalog (Inventory + E-Commerce) ────────────────────────────────
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String?   @unique
+  description String    @default("")
+  code        String    @unique
+  image       String?
+  featured    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  products    Product[]
+
+  @@map("category")
+}
+
+model Brand {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String?   @unique
+  description String    @default("")
+  logo        String    @default("")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  products    Product[]
+
+  @@map("brand")
+}
+
+model Supplier {
+  id        String     @id @default(cuid())
+  name      String
+  email     String
+  phone     String
+  company   String
+  taxId     String?
+  address   String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  products  Product[]
+  purchases Purchase[]
+
+  @@map("supplier")
+}
+
+model Product {
+  id               String            @id @default(cuid())
+  sku              String
+  name             String
+  slug             String?           @unique
+  description      String            @default("")
+  price            Float
+  compareAtPrice   Float?
+  cost             Float             @default(0)
+  stock            Int               @default(0)
+  minStockAlert    Int               @default(5)
+  image            String            @default("")
+  images           String[]          @default([])
+  status           String            @default("active")
+  featured         Boolean           @default(false)
+  bestSeller       Boolean           @default(false)
+  rating           Float             @default(4.8)
+  reviewCount      Int               @default(0)
+  salesCount       Int               @default(0)
+  tags             String[]          @default([])
+  specs            Json?
+  createdBy        String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  categoryId       String
+  brandId          String?
+  supplierId       String?
+  category         Category          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  brand            Brand?            @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  supplier         Supplier?         @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  batches          ProductBatch[]
+  purchaseItems    PurchaseItem[]
+  saleItems        SaleItem[]
+  stockAdjustments StockAdjustment[]
+  stockTransfers   StockTransfer[]
+  cartItems        CartItem[]
+  wishlistItems    WishlistItem[]
+  orderItems       OrderItem[]
+  reviews          ProductReview[]
+
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([status, featured])
+  @@index([status, bestSeller])
+  @@map("product")
+}
+
+// ─── Inventory Management Models ────────────────────────────────────────────
+
+model ProductBatch {
+  id              String   @id @default(cuid())
+  productId       String
+  quantity        Int
+  initialQuantity Int
+  cost            Float
+  price           Float
+  date            DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_batch")
+}
+
+model Sale {
+  id              String     @id @default(cuid())
+  invoiceNo       String     @unique
+  receiptSerial   String?
+  date            DateTime   @default(now())
+  customerName    String
+  subtotal        Float
+  discount        Float      @default(0)
+  tax             Float      @default(0)
+  total           Float
+  paidAmount      Float
+  paymentMethod   String
+  status          String
+  salesperson     String
+  isOffline       Boolean    @default(false)
+  costOfGoodsSold Float?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  returns         Return[]
+  items           SaleItem[]
+
+  @@map("sale")
+}
+
+model SaleItem {
+  id          String  @id @default(cuid())
+  saleId      String
+  productId   String
+  productName String
+  quantity    Int
+  price       Float
+  cost        Float?
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sale        Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@map("sale_item")
+}
+
+model Purchase {
+  id           String         @id @default(cuid())
+  purchaseNo   String         @unique
+  date         DateTime       @default(now())
+  supplierId   String
+  supplierName String
+  total        Float
+  status       String
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  supplier     Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  items        PurchaseItem[]
+
+  @@map("purchase")
+}
+
+model PurchaseItem {
+  id          String   @id @default(cuid())
+  purchaseId  String
+  productId   String
+  productName String
+  quantity    Int
+  cost        Float
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  purchase    Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  @@map("purchase_item")
+}
+
+model Return {
+  id          String       @id @default(cuid())
+  returnNo    String       @unique
+  saleId      String?
+  invoiceNo   String
+  date        DateTime     @default(now())
+  refundTotal Float
+  reason      String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @default(now())
+  sale        Sale?        @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  items       ReturnItem[]
+
+  @@map("return")
+}
+
+model ReturnItem {
+  id           String @id @default(cuid())
+  returnId     String
+  productId    String
+  productName  String
+  quantity     Int
+  refundAmount Float
+  return       Return @relation(fields: [returnId], references: [id], onDelete: Cascade)
+
+  @@map("return_item")
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  category    String
+  amount      Float
+  date        DateTime @default(now())
+  description String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@map("expense")
+}
+
+model Income {
+  id          String   @id @default(cuid())
+  category    String
+  amount      Float
+  date        DateTime @default(now())
+  description String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@map("income")
+}
+
+model StockAdjustment {
+  id          String   @id @default(cuid())
+  productId   String
+  productName String
+  sku         String
+  type        String
+  quantity    Int
+  reason      String
+  notes       String?
+  date        DateTime @default(now())
+  adjustedBy  String
+  cost        Float?
+  price       Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("stock_adjustment")
+}
+
+model StockTransfer {
+  id                  String   @id @default(cuid())
+  transferNo          String   @unique
+  productId           String
+  productName         String
+  sku                 String
+  quantity            Int
+  sourceLocation      String
+  destinationLocation String
+  status              String
+  date                DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now())
+  product             Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("stock_transfer")
+}
+
+model Alert {
+  id          String   @id @default(cuid())
+  type        String
+  title       String
+  message     String
+  date        DateTime @default(now())
+  read        Boolean  @default(false)
+  referenceId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@map("alert")
+}
+
+// ─── E-Commerce Models ──────────────────────────────────────────────────────
+
+model CartItem {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([userId])
+  @@map("cart_item")
+}
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([userId])
+  @@map("wishlist_item")
+}
+
+model ShippingAddress {
+  id         String   @id @default(cuid())
+  userId     String
+  fullName   String
+  phone      String
+  street     String
+  area       String   @default("")
+  city       String
+  postalCode String   @default("")
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("shipping_address")
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  userId          String?
+  customerName    String
+  customerEmail   String?
+  customerPhone   String
+  shippingAddress String
+  area            String      @default("")
+  city            String
+  postalCode      String?
+  notes           String?
+  subtotal        Float
+  shippingFee     Float       @default(0)
+  discount        Float       @default(0)
+  total           Float
+  paymentMethod      String      @default("COD")
+  paymentStatus      String      @default("Unpaid")
+  paymentNumber      String?
+  transactionId      String?
+  paymentAgentNumber String?
+  orderStatus        String      @default("Pending")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  user            User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items           OrderItem[]
+
+  @@index([userId])
+  @@index([orderStatus])
+  @@index([createdAt])
+  @@map("order")
+}
+
+model OrderItem {
+  id           String   @id @default(cuid())
+  orderId      String
+  productId    String?
+  productName  String
+  productImage String   @default("")
+  sku          String   @default("")
+  price        Float
+  quantity     Int
+  subtotal     Float
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product      Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_item")
+}
+
+model ProductReview {
+  id         String   @id @default(cuid())
+  productId  String
+  userId     String?
+  authorName String
+  rating     Int
+  comment    String
+  createdAt  DateTime @default(now())
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([productId])
+  @@map("product_review")
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String   @default("")
+  subject   String   @default("")
+  message   String
+  status    String   @default("Unread")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("contact_message")
+}
+
+model PaymentGateway {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  description String   @default("")
+  agentNumber String   @default("")
+  enabled     Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("payment_gateway")
+}
+
+model ShippingSettings {
+  id          String   @id @default("default")
+  shippingFee Int      @default(80)
+  updatedAt   DateTime @updatedAt
+
+  @@map("shipping_settings")
+}
